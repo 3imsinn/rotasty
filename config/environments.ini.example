@@ -1,5 +1,7 @@
 [hosts]
 abnahme = abnahme.example.org
+staging = staging.example.org
+prod = www.example.org
 integration = int.example.org
 qa = qa.example.org
 

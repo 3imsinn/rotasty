@@ -1,0 +1,15 @@
+[profiles.auswahl]
+description = "Teststufen und Browser auswählen"
+variables = { AUSWAHL = "an" }
+
+[profiles.abnahme]
+description = "Abnahme"
+variables = { HOST = "@abnahme", PROFIL = "", ZIELHOSTS = "", VERGLEICH = "", VISUAL = "an" }
+
+[profiles.staging]
+description = "Staging"
+variables = { HOST = "@staging", PROFIL = "", ZIELHOSTS = "", VERGLEICH = "", VISUAL = "an" }
+
+[profiles.prod]
+description = "Produktion"
+variables = { HOST = "@prod", PROFIL = "", ZIELHOSTS = "", VERGLEICH = "", VISUAL = "an" }

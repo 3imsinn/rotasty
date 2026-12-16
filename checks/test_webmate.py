@@ -16,6 +16,7 @@ from selenium import webdriver
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lib"))
 import vergleich
+import auswahl
 import verbindung
 from webmate_sdk.exceptions import WebmateApiError
 
@@ -70,6 +71,11 @@ class WebmateTests(unittest.TestCase):
     def test_explorer_without_arguments(self):
         self._compare([], ["firefox", "firefox"], ["ref.example.org", "int.example.org"],
                       local=True)
+
+    def test_picker_overrides_start_values(self):
+        with patch.object(auswahl, "_choose", return_value=("@integration", "chrome", ["@abnahme"], "")) as pick:
+            self._compare(["AUSWAHL:an"], ["chrome"] * 2, ["int.example.org", "ref.example.org"], local=True)
+            pick.assert_called_once()
 
     def test_explicit_overrides(self):
         self._compare(["HOST:qa.example.org", "PROFIL:chrome", "ZIELHOSTS:dev.example.org"],

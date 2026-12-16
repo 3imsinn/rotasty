@@ -1,5 +1,6 @@
 *** Settings ***
 Library    SeleniumLibrary
+Library    ${CURDIR}/../lib/auswahl.py
 Library    ${CURDIR}/../lib/verbindung.py
 Variables    ${CURDIR}/../lib/startwerte.py
 

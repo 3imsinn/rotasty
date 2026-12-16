@@ -20,11 +20,13 @@ if (!(Test-Path config/zugang.ini)) { Copy-Item config/zugang.ini.example config
 
 ## VS Code und RobotCode
 
-Kopiere `config/environments.ini.example` einmal als `config/environments.ini`. Wenn die Datei schon vorhanden ist, ergänze nur den Abschnitt `[start]`. Beispiel:
+Kopiere einmal `config/environments.ini.example` nach `config/environments.ini` und ersetze die Beispieladressen durch Eure Hosts. Wenn die Datei bereits existiert, ergänze dort unter `[hosts]` die Namen `abnahme`, `staging` und `prod`. Die Datei bleibt lokal.
 
 ```ini
 [hosts]
 abnahme = abnahme.example.org
+staging = staging.example.org
+prod = www.example.org
 integration = int.example.org
 qa = qa.example.org
 
@@ -36,11 +38,14 @@ visual = an
 vergleich =
 ```
 
-1. Trage unter `[hosts]` die realen Adressen ein. Speichere die Datei. Sie bleibt lokal.
-2. Öffne in VS Code die Testansicht und wähle unter **Copa → Impressum** den gewünschten Test. Das Dreieck startet den Test mit den Werten aus der INI. Eine Änderung der launch.json ist nicht erforderlich.
-3. **Impressum prüfen** öffnet die Referenz. **Impressum visuell vergleichen** vergleicht die Teststufen. Das Starten der gesamten Suite führt beide Tests aus.
+1. Öffne den Ordner mit `robot.toml` in VS Code. Rechtsklick im Testexplorer auf **Impressum** oder einen seiner Tests → **Execute Using Profile…** → **Run auswahl**.
+2. Wähle Teststufe und Browser. Für einen Bildvergleich markiere weitere Teststufen oder wähle einen zweiten Browser. Beispiel für einen Stufenvergleich mit Chrome ausgehend von Prod → Abnahme und Staging. Ohne Vergleichsziel wird der visuelle Test übersprungen.
+3. **Impressum prüfen** öffnet nur die Referenz. **Impressum visuell vergleichen** führt nur den Bildvergleich aus. Die gesamte Suite führt beide Tests mit derselben Auswahl aus. Abbrechen überspringt die Suite vor dem Browserstart.
+4. Über den Pfeil neben **Run Tests** → **Select Default Profile** kannst Du **Run auswahl** als Standard setzen. Für Debug separat einstellen. Der Dialog verwendet das Tkinter-Modul von Python und erscheint einmal pro aktivierter Suite. Weitere Suites binden dafür `webmate.resource` ein und setzen `Suite Setup    Teststufen wählen`.
 
-Für zwei Ziele verwende `zielhosts = @integration,@qa`. Für den Browservergleich lasse `zielhosts =` leer und setze `vergleich = firefox,edge`. Mit `visual = aus` wird der visuelle Test übersprungen. Ohne Startkonfiguration ist er ebenfalls deaktiviert.
+Die Direktprofile **abnahme**, **staging** und **prod** starten ohne Dialog auf genau einer Stufe und verwenden die Browser aus `config/webmate.ini` (standard und beim visuellen Test vergleich). Das Profil **auswahl** liest auch zusätzliche Hostnamen automatisch ein. Die Auswahl gilt nur für den Lauf.
+
+Ohne ausgewähltes Profil gelten die optionalen Werte in `[start]`. Die Pipeline mit `python -m robot` bleibt ohne Dialog. Für zwei Ziele verwende `zielhosts = @integration,@qa`. Für den Browservergleich lasse `zielhosts =` leer und setze `vergleich = firefox,edge`. Mit `visual = aus` wird der visuelle Test übersprungen.
 
 Ausdrücklich gesetzte Robot-Variablen haben einzeln Vorrang vor den INI-Werten. Entferne frühere feste Werte für HOST, PROFIL, VISUAL, ZIELHOSTS und VERGLEICH aus Deinen lokalen Robot-Dateien und Startoptionen, wenn die INI gelten soll. Bei einem Wechsel der Vergleichsart über die Kommandozeile den jeweils anderen Wert mit `-v ZIELHOSTS:` bzw. `-v VERGLEICH:` leeren.
 

@@ -1,5 +1,6 @@
 *** Settings ***
 Resource    ../../resources/webmate.resource
+Suite Setup    Teststufen wählen
 
 *** Test Cases ***
 Impressum prüfen
