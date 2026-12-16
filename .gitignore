@@ -1,0 +1,16 @@
+zugang.ini
+.env
+.env.*
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.vscode/
+results/
+output.xml
+log.html
+report.html
+*.png
+*.zip
+.DS_Store
