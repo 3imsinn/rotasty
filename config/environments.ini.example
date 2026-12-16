@@ -2,3 +2,10 @@
 abnahme = abnahme.example.org
 integration = int.example.org
 qa = qa.example.org
+
+[start]
+host = @abnahme
+zielhosts = @integration
+profil = chrome
+visual = an
+vergleich =

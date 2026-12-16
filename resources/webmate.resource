@@ -1,17 +1,12 @@
 *** Settings ***
 Library    SeleniumLibrary
 Library    ${CURDIR}/../lib/verbindung.py
-
-*** Variables ***
-${PROFIL}       ${EMPTY}
-${VERGLEICH}    ${EMPTY}
-${VISUAL}       aus
-${ZIELHOSTS}    ${EMPTY}
+Variables    ${CURDIR}/../lib/startwerte.py
 
 *** Keywords ***
 Öffne Seite
     [Arguments]    ${pfad}
-    Variable Should Exist    \${HOST}    Bitte -v HOST:www.example.org angeben.
+    Should Not Be Empty    ${HOST}    In config/environments.ini unter [start] host setzen oder HOST übergeben.
     ${server}=    Zielhost    ${HOST}
     Starte Webmate    ${PROFIL}
     ${url}=    Set Variable    https://${server}${pfad}
@@ -23,5 +18,6 @@ Vergleiche Seite
     Skip If    $VISUAL == 'aus'    Bildvergleich deaktiviert
     Should Be Equal    ${VISUAL}    an
     Import Library    ${CURDIR}/../lib/vergleich.py
+    Should Not Be Empty    ${HOST}    In config/environments.ini unter [start] host setzen oder HOST übergeben.
     ${server}=    Zielhost    ${HOST}
     Webmate Vergleich    https://${server}${pfad}    ${PROFIL}    ${VERGLEICH}    ${ZIELHOSTS}

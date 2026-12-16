@@ -16,7 +16,33 @@ if (!(Test-Path config/zugang.ini)) { Copy-Item config/zugang.ini.example config
 
 - In `config/zugang.ini` den API-Key und die Projekt-UUID eintragen, bei Bedarf auch die E-Mail-Adresse. Die lokale Datei enthält Klartext und wird von Git ignoriert. Für CI können WEBMATE_API_KEY, WEBMATE_PROJECT_ID und WEBMATE_EMAIL die Werte einzeln überschreiben.
 - In `config/webmate.ini` die verfügbaren Browserversionen, Plattformen und die Vergleichsvorlage prüfen. Nur vertrauenswürdige Grid- und API-Adressen verwenden. Die Voreinstellung vergleicht Chrome mit Firefox. Edge ist ein zusätzliches Profil. Pro Browser können mehrere Profile angelegt werden.
-- In VS Code denselben Python-Interpreter für RobotCode auswählen. HOST muss beim Start als Robot-Variable gesetzt sein, ohne Protokoll und Pfad. Die Beispieladresse durch einen von Webmate erreichbaren Host ersetzen.
+- In VS Code denselben Python-Interpreter für RobotCode auswählen. Den Host ohne Protokoll und Pfad angeben. Die Teststufen müssen für Webmate erreichbar sein.
+
+## VS Code und RobotCode
+
+Kopiere `config/environments.ini.example` einmal als `config/environments.ini`. Wenn die Datei schon vorhanden ist, ergänze nur den Abschnitt `[start]`. Beispiel:
+
+```ini
+[hosts]
+abnahme = abnahme.example.org
+integration = int.example.org
+qa = qa.example.org
+
+[start]
+host = @abnahme
+zielhosts = @integration
+profil = chrome
+visual = an
+vergleich =
+```
+
+1. Trage unter `[hosts]` die realen Adressen ein. Speichere die Datei. Sie bleibt lokal.
+2. Öffne in VS Code die Testansicht und wähle unter **Copa → Impressum** den gewünschten Test. Das Dreieck startet den Test mit den Werten aus der INI. Eine Änderung der launch.json ist nicht erforderlich.
+3. **Impressum prüfen** öffnet die Referenz. **Impressum visuell vergleichen** vergleicht die Teststufen. Das Starten der gesamten Suite führt beide Tests aus.
+
+Für zwei Ziele verwende `zielhosts = @integration,@qa`. Für den Browservergleich lasse `zielhosts =` leer und setze `vergleich = firefox,edge`. Mit `visual = aus` wird der visuelle Test übersprungen. Ohne Startkonfiguration ist er ebenfalls deaktiviert.
+
+Ausdrücklich gesetzte Robot-Variablen haben einzeln Vorrang vor den INI-Werten. Entferne frühere feste Werte für HOST, PROFIL, VISUAL, ZIELHOSTS und VERGLEICH aus Deinen lokalen Robot-Dateien und Startoptionen, wenn die INI gelten soll. Bei einem Wechsel der Vergleichsart über die Kommandozeile den jeweils anderen Wert mit `-v ZIELHOSTS:` bzw. `-v VERGLEICH:` leeren.
 
 ## Funktionstest
 
@@ -24,7 +50,7 @@ if (!(Test-Path config/zugang.ini)) { Copy-Item config/zugang.ini.example config
 python -m robot -d results -v HOST:www.example.org tests/copa
 ```
 
-Der Test prüft den Text „Impressum“ und die genaue HTTPS-Adresse, inklusive Pfad. Eine Weiterleitung auf einen Pfad mit zusätzlichem Schrägstrich führt zum Fehler. Das lokale Bildschirmfoto ist in `results/log.html` verlinkt. Mit `auto_screenshots = true` werden zusätzlich automatische Webmate-Screenshots angefordert. Der visuelle Test wird standardmäßig übersprungen.
+Der Test prüft den Text „Impressum“ und die genaue HTTPS-Adresse, inklusive Pfad. Eine Weiterleitung auf einen Pfad mit zusätzlichem Schrägstrich führt zum Fehler. Das lokale Bildschirmfoto ist in `results/log.html` verlinkt. Mit `auto_screenshots = true` werden zusätzlich automatische Webmate-Screenshots angefordert. Für einen reinen Funktionstest auch bei aktivem Vergleich in der INI zusätzlich `-e visual` vor dem Testpfad angeben.
 
 ## Teststufen vergleichen
 

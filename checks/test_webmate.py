@@ -1,4 +1,5 @@
 """Offline regression checks for the Robot integration and Webmate status handling."""
+from configparser import ConfigParser
 import json
 import os
 import sys
@@ -66,7 +67,32 @@ class WebmateTests(unittest.TestCase):
                     vergleich.webmate_vergleich("https://example.org/impressum", "", targets, hosts)
             capture.assert_not_called()
 
-    def _compare(self, variables, browsers, hosts):
+    def test_explorer_without_arguments(self):
+        self._compare([], ["firefox", "firefox"], ["ref.example.org", "int.example.org"],
+                      local=True)
+
+    def test_explicit_overrides(self):
+        self._compare(["HOST:qa.example.org", "PROFIL:chrome", "ZIELHOSTS:dev.example.org"],
+                      ["chrome", "chrome"], ["qa.example.org", "dev.example.org"], local=True)
+
+    def _compare(self, variables, browsers, hosts, local=False):
+        original_read = ConfigParser.read
+
+        def read_config(parser, path, **kwargs):
+            if Path(path).name == "environments.ini":
+                if local:
+                    parser.read_string("""[hosts]
+abnahme = ref.example.org
+integration = int.example.org
+[start]
+host = @abnahme
+zielhosts = @integration
+profil = firefox
+visual = an
+""")
+                return []
+            return original_read(parser, path, **kwargs)
+
         events, visited, ids = [], [], []
 
         def remote(command_executor, options):
@@ -108,9 +134,9 @@ class WebmateTests(unittest.TestCase):
 
         env = dict(WEBMATE_API_KEY="dummy", WEBMATE_PROJECT_ID=str(uuid4()), WEBMATE_EMAIL="test@example.org")
         with tempfile.TemporaryDirectory() as output, patch.dict(os.environ, env), \
-                patch.object(webdriver, "Remote", remote), patch.object(requests.Session, "request", api):
+                patch.object(ConfigParser, "read", read_config), patch.object(webdriver, "Remote", remote), patch.object(requests.Session, "request", api):
             rc = robot.run(str(ROOT / "tests/copa/impressum.robot"), include="visual",
-                           variable=["VISUAL:an", "PROFIL:chrome", *variables],
+                           variable=variables if local else ["VISUAL:an", "PROFIL:chrome", *variables],
                            outputdir=output)
         self.assertEqual(rc, 0)
         cycle = ["seleniumsession", "states", "finish", "quit", "info"]
