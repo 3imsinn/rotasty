@@ -1,0 +1,4 @@
+[hosts]
+abnahme = abnahme.example.org
+integration = int.example.org
+qa = qa.example.org

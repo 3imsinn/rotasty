@@ -8,7 +8,7 @@ from robot.api.deco import keyword
 from robot.libraries.BuiltIn import BuiltIn
 from webmate_sdk import AuthInfo, ProjectId, WebmateEnvironment, WebmateSession, BrowserSessionId
 from webmate_sdk.exceptions import WebmateApiError
-from verbindung import config, starte_webmate
+import verbindung
 
 ROBOT_AUTO_KEYWORDS = False
 
@@ -83,7 +83,7 @@ def _capture(session, url, name):
     lib = BuiltIn().get_library_instance("SeleniumLibrary")
     before = len(lib.get_browser_ids())
     try:
-        starte_webmate(name)
+        verbindung.starte_webmate(name)
         driver = lib.driver
         driver.set_page_load_timeout(45)
         data = session.selenium.get_session_for_browser_session(driver.session_id) or {}
@@ -119,21 +119,37 @@ def _capture(session, url, name):
 
 
 @keyword("Webmate Vergleich")
-def webmate_vergleich(url, reference="", targets=""):
-    wm = config()["webmate"]
+def webmate_vergleich(url, reference="", targets="", target_hosts=""):
+    wm = verbindung.config()["webmate"]
     session = _connect(wm)
     existing = BuiltIn().get_variable_value("${WEBMATE_RUN_ID}", "")
     if existing:
         return _wait(session.test_mgmt, str(UUID(existing)))
     if urlsplit(url).path != "/impressum":
         raise ValueError("Diese Fassung prüft ausschließlich /impressum")
-    names = [reference or wm["standard"]] + [n.strip() for n in (targets or wm["vergleich"]).split(",")]
-    if not all(names) or len(names) != len(set(names)):
-        raise ValueError("Unterschiedliche Profile wählen")
-    shots = [_capture(session, url, name) for name in names]
+    profile = reference or wm["standard"]
+    if target_hosts:
+        if targets:
+            raise ValueError("Für einen Hostvergleich nur PROFIL und ZIELHOSTS angeben. VERGLEICH ist für Browser.")
+        hosts = [verbindung.zielhost(urlsplit(url).netloc)] + [verbindung.zielhost(h) for h in target_hosts.split(",")]
+        if len(set(hosts)) != len(hosts):
+            raise ValueError("Referenz und Zielhosts müssen verschieden sein")
+        plan = [(f"https://{host}/impressum", profile) for host in hosts]
+        title = f"rotasty /impressum [{profile}] {hosts[0]} → {', '.join(hosts[1:])}"
+    else:
+        names = [profile] + [n.strip() for n in (targets or wm["vergleich"]).split(",")]
+        if not all(names) or len(names) != len(set(names)):
+            raise ValueError("Unterschiedliche Profile wählen")
+        plan = [(url, name) for name in names]
+        title = "simpletest " + url
+    shots = []
+    for index, (address, name) in enumerate(plan):
+        role = "Referenz" if index == 0 else f"Ziel {index}"
+        _log(f"{role}: {address} [{name}]")
+        shots.append(_capture(session, address, name))
     args = dict(referenceExpeditionSpec=shots[0],
                 comparisonExpeditionSpecs=dict(type="List[ExpeditionSpec]", data=shots[1:]))
-    spec = dict(executionName="simpletest " + url, testTemplateIdOrName=dict(name=wm["template"]),
+    spec = dict(executionName=title, testTemplateIdOrName=dict(name=wm["template"]),
                 tags=[], models=[], associatedSessions=[],
                 testRunCreationSpec=dict(type="SingleTestRunCreationSpec", assignmentSpec=args))
     _log("Starte genau einen Vergleich. Bei unklarer Antwort zuerst TestLab prüfen.")
@@ -150,4 +166,4 @@ def webmate_vergleich(url, reference="", targets=""):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit("Nur Status lesen: python lib/vergleich.py TESTLAUF-UUID")
-    _wait(_connect(config()["webmate"]).test_mgmt, str(UUID(sys.argv[1])), seconds=15)
+    _wait(_connect(verbindung.config()["webmate"]).test_mgmt, str(UUID(sys.argv[1])), seconds=15)

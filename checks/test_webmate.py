@@ -15,6 +15,7 @@ from selenium import webdriver
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lib"))
 import vergleich
+import verbindung
 from webmate_sdk.exceptions import WebmateApiError
 
 
@@ -39,12 +40,42 @@ class WebmateTests(unittest.TestCase):
             vergleich._wait(client, "run")
 
     def test_visual_comparison(self):
-        events = []
+        self._compare(["HOST:example.org", "VERGLEICH:firefox"],
+                      ["chrome", "firefox"], ["example.org"] * 2)
+
+    def test_multiple_hosts_use_same_profile(self):
+        self._compare(["HOST:ref.example.org", "ZIELHOSTS:int.example.org,qa.example.org"],
+                      ["chrome"] * 3, ["ref.example.org", "int.example.org", "qa.example.org"])
+
+    def test_aliases_and_ports(self):
+        with tempfile.TemporaryDirectory() as config_dir, patch.object(verbindung, "ROOT", Path(config_dir)):
+            Path(config_dir, "environments.ini").write_text("[hosts]\nQA = Example.org:443\n")
+            self.assertEqual(verbindung.zielhost("@qa"), "example.org")
+            self.assertEqual(verbindung.zielhost("example.org:8443"), "example.org:8443")
+            for invalid in ("@missing", "", "https://example.org", "name@host", "host/path", "example.org:65536"):
+                with self.assertRaises(ValueError):
+                    verbindung.zielhost(invalid)
+
+    def test_invalid_plan_creates_no_session(self):
+        with patch.object(vergleich, "_connect"), patch.object(vergleich, "BuiltIn") as built, \
+                patch.object(verbindung, "config", return_value={"webmate": {"standard": "chrome"}}), \
+                patch.object(vergleich, "_capture") as capture:
+            built.return_value.get_variable_value.return_value = ""
+            for targets, hosts in [("", "EXAMPLE.org:443"), ("", "a,b,a"), ("firefox", "a"), ("", "a,")]:
+                with self.assertRaises(ValueError):
+                    vergleich.webmate_vergleich("https://example.org/impressum", "", targets, hosts)
+            capture.assert_not_called()
+
+    def _compare(self, variables, browsers, hosts):
+        events, visited, ids = [], [], []
 
         def remote(command_executor, options):
             events.append(options.to_capabilities()["browserName"])
             driver = Mock(session_id=str(uuid4()), capabilities={})
-            driver.current_url = "https://example.org/impressum"
+            def navigate(url):
+                visited.append(url)
+                driver.current_url = url
+            driver.get.side_effect = navigate
             driver.find_elements.return_value = [Mock()]
             driver.quit.side_effect = lambda: events.append("quit")
             return driver
@@ -53,8 +84,10 @@ class WebmateTests(unittest.TestCase):
             action = url.rstrip("/").split("/")[-1]
             events.append(action)
             if action == "seleniumsession":
-                result = dict(browserSessionId=str(uuid4()), seleniumCapabilities=dict(testRunId=str(uuid4())))
+                ids.append(str(uuid4()))
+                result = dict(browserSessionId=ids[-1], seleniumCapabilities=dict(testRunId=str(uuid4())))
             elif action == "states":
+                self.assertEqual(kwargs["json"]["optMatchingId"], "impressum")
                 result = str(uuid4())
             elif action == "finish":
                 result = {}
@@ -63,6 +96,8 @@ class WebmateTests(unittest.TestCase):
             elif action == "testexecutions":
                 spec = kwargs["json"]["testRunCreationSpec"]["assignmentSpec"]
                 self.assertEqual(spec["referenceExpeditionSpec"]["data"]["type"], "OfflineExpeditionSpec")
+                order = [spec["referenceExpeditionSpec"], *spec["comparisonExpeditionSpecs"]["data"]]
+                self.assertEqual([entry["data"]["expeditionId"] for entry in order], ids)
                 result = dict(testRunId=str(uuid4()))
             else:
                 result = dict(executionStatus="completed", evaluationStatus="passed")
@@ -75,8 +110,10 @@ class WebmateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as output, patch.dict(os.environ, env), \
                 patch.object(webdriver, "Remote", remote), patch.object(requests.Session, "request", api):
             rc = robot.run(str(ROOT / "tests/copa/impressum.robot"), include="visual",
-                           variable=["HOST:example.org", "VISUAL:an", "PROFIL:chrome", "VERGLEICH:firefox"],
+                           variable=["VISUAL:an", "PROFIL:chrome", *variables],
                            outputdir=output)
         self.assertEqual(rc, 0)
         cycle = ["seleniumsession", "states", "finish", "quit", "info"]
-        self.assertEqual(events[:-1], ["chrome", *cycle, "firefox", *cycle, "testexecutions"])
+        expected = [item for browser in browsers for item in [browser, *cycle]]
+        self.assertEqual(events[:-1], [*expected, "testexecutions"])
+        self.assertEqual(visited, [f"https://{host}/impressum" for host in hosts])

@@ -73,3 +73,26 @@ def starte_webmate(name=''):
     actual = driver.capabilities.get('browserVersion')
     if actual and actual != p['version'] and not actual.startswith(p['version'] + '.'):
         raise AssertionError(f"Webmate lieferte {actual} statt {p['version']}")
+
+
+@keyword("Zielhost")
+def zielhost(value):
+    """Resolve an explicit @alias or a bare DNS host with optional port."""
+    from urllib.parse import urlsplit
+
+    host = value.strip().lower()
+    if host.startswith("@"):
+        hosts = ConfigParser(interpolation=None)
+        hosts.read(ROOT / "environments.ini", encoding="utf-8-sig")
+        if not hosts.has_option("hosts", host[1:]):
+            raise ValueError(f"Unbekannte Teststufe {host} in config/environments.ini")
+        host = hosts["hosts"][host[1:]].strip().lower()
+    if not re.fullmatch(r"[a-z0-9.-]+(:[0-9]+)?", host):
+        raise ValueError("Host ohne Schema, Pfad oder Zugangsdaten angeben")
+    parts = urlsplit("https://" + host)
+    if not parts.hostname or any(
+        not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+        for label in parts.hostname.split(".")
+    ) or parts.port == 0:
+        raise ValueError("Ungültiger Hostname oder Port")
+    return parts.hostname if parts.port in (None, 443) else f"{parts.hostname}:{parts.port}"

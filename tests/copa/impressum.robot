@@ -4,9 +4,9 @@ Resource    ../../resources/webmate.resource
 *** Test Cases ***
 Impressum prüfen
     [Teardown]    Close All Browsers
-    Öffne Seite    /impressum
+    ${url}=    Öffne Seite    /impressum
     Wait Until Page Contains    Impressum    15s
-    Location Should Be    https://${HOST}/impressum
+    Location Should Be    ${url}
     Capture Page Screenshot
 
 Impressum visuell vergleichen
