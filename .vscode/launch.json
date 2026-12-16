@@ -1,0 +1,53 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Rotasty: Teststufe und Browser auswählen",
+      "type": "robotcode",
+      "request": "launch",
+      "purpose": "test-profile",
+      "presentation": {
+        "hidden": true
+      },
+      "profiles": [
+        "auswahl"
+      ]
+    },
+    {
+      "name": "Rotasty: Abnahme",
+      "type": "robotcode",
+      "request": "launch",
+      "purpose": "test-profile",
+      "presentation": {
+        "hidden": true
+      },
+      "profiles": [
+        "abnahme"
+      ]
+    },
+    {
+      "name": "Rotasty: Staging",
+      "type": "robotcode",
+      "request": "launch",
+      "purpose": "test-profile",
+      "presentation": {
+        "hidden": true
+      },
+      "profiles": [
+        "staging"
+      ]
+    },
+    {
+      "name": "Rotasty: Produktion",
+      "type": "robotcode",
+      "request": "launch",
+      "purpose": "test-profile",
+      "presentation": {
+        "hidden": true
+      },
+      "profiles": [
+        "prod"
+      ]
+    }
+  ]
+}
