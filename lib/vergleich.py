@@ -13,6 +13,10 @@ import verbindung
 ROBOT_AUTO_KEYWORDS = False
 
 
+class WebmateTechnicalError(RuntimeError):
+    """Webmate-Infrastrukturfehler, kein fachlich fehlgeschlagener Test."""
+
+
 def _log(message):
     if __name__ == "__main__":
         print(message)
@@ -94,10 +98,31 @@ def _capture(session, url, name):
             lib.go_to(url)
             lib.wait_until_page_contains("Impressum", "15s")
             lib.location_should_be(url)
-            state = session.browser_session.create_state(bid, "impressum")
+            deadline = time.monotonic() + 60
+            try:
+                state = _read(
+                    session.browser_session,
+                    lambda: session.browser_session.create_state(bid, "impressum"),
+                    deadline,
+                )
+            except (TimeoutError, WebmateApiError) as err:
+                if "timed out" not in str(err).lower() and "timeout" not in str(err).lower():
+                    raise
+                raise WebmateTechnicalError(
+                    "Webmate hat den visuellen Prüfpunkt nicht rechtzeitig bestätigt. "
+                    "Das ist ein technischer Webmate-Fehler, kein visueller Unterschied. "
+                    "TestLab prüfen; Rotasty startet keinen zweiten Prüfpunkt."
+                ) from None
             if not state:
                 raise RuntimeError("Keine State-ID")
             _log(f"{name}: Prüfpunkt {state}")
+        except WebmateTechnicalError:
+            try:
+                session.test_mgmt.finish_test_run(run, {"status": "stopped"})
+                _log("Aufnahme wegen Webmate-Timeout technisch gestoppt")
+            except Exception:
+                _log("Aufnahme konnte nicht als technisch gestoppt markiert werden")
+            raise
         except Exception:
             try:
                 session.test_mgmt.finish_test_run(run, {"status": "failed"})
