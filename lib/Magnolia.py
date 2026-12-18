@@ -1,0 +1,104 @@
+import csv
+import io
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
+
+from robot.api import SkipExecution, logger
+from robot.api.deco import keyword, library
+from selenium import webdriver
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
+
+
+def check_export(text):
+    """Accept only a structured, unambiguous severity column."""
+    text = text.lstrip("\ufeff")
+    for delimiter in (";", ",", "\t"):
+        reader = csv.reader(io.StringIO(text), delimiter=delimiter, strict=True)
+        header = [s.strip().lower() for s in next(reader, [])]
+        indices = [i for i, h in enumerate(header) if h in
+                   ("severity", "problem severity", "schweregrad", "schwere", "problem severity level")]
+        if len(indices) == 1:
+            break
+    else:
+        raise ValueError("Kein lesbarer Problems-Export mit Schweregradspalte. Exportformat prüfen.")
+    counts = dict.fromkeys(("SEVERE", "MAJOR", "MINOR", "DEPRECATED"), 0)
+    for row in reader:
+        if not row:
+            continue
+        if len(row) != len(header):
+            raise ValueError(f"Unvollständige Exportzeile {reader.line_num}")
+        severity = row[indices[0]].strip().upper()
+        if severity not in counts:
+            raise ValueError(f"Unbekannter Schweregrad in Exportzeile {reader.line_num}")
+        counts[severity] += 1
+    logger.info(f"Geprüfte Probleme: {sum(counts.values())}", also_console=True)
+    if counts["SEVERE"] or counts["MAJOR"]:
+        raise AssertionError(f"Definitions: {counts['SEVERE']} SEVERE, {counts['MAJOR']} MAJOR")
+
+
+@library(scope="TEST")
+class Magnolia:
+    driver = None
+    folder = None
+
+    @keyword("Bei Magnolia anmelden")
+    def login(self):
+        self.url = os.getenv("MAGNOLIA_URL", "").strip()
+        if not self.url:
+            raise SkipExecution("MAGNOLIA_URL fehlt. Ungefilterten Link zu Definitions > Problems setzen.")
+        target = urlsplit(self.url)
+        if target.scheme != "https" or not target.hostname or target.username is not None:
+            raise ValueError("MAGNOLIA_URL muss eine HTTPS-Adresse ohne Zugangsdaten sein")
+        user, password = os.getenv("MAGNOLIA_USER"), os.getenv("MAGNOLIA_PASSWORD")
+        if not user or not password:
+            raise ValueError("MAGNOLIA_USER und MAGNOLIA_PASSWORD setzen")
+        self.folder = TemporaryDirectory()
+        options = webdriver.ChromeOptions()
+        options.add_experimental_option("prefs", {
+            "download.default_directory": str(Path(self.folder.name).resolve()),
+            "download.prompt_for_download": False,
+        })
+        self.driver = webdriver.Chrome(options=options)
+        self.wait = WebDriverWait(self.driver, 30)
+        self.driver.get(self.url)
+        username = self.wait.until(EC.visibility_of_element_located((By.NAME, "mgnlUserId")),
+                                   "Magnolia-Login fehlt. URL oder SSO prüfen.")
+        field = self.driver.find_element(By.NAME, "mgnlUserPSWD")
+        if urlsplit(self.driver.current_url)[:2] != target[:2]:
+            raise ValueError("Login auf fremdem Host abgebrochen")
+        username.send_keys(user)
+        field.send_keys(password, Keys.ENTER)
+        self.wait.until(EC.invisibility_of_element_located((By.NAME, "mgnlUserPSWD")),
+                        "Magnolia-Anmeldung nicht bestätigt")
+
+    @keyword("Definitions und Probleme öffnen")
+    def open_definitions(self):
+        self.driver.get(self.url)
+        action = (By.XPATH, "//*[normalize-space(.)='Export filtered problems' or "
+                  "normalize-space(.)='Gefilterte Probleme exportieren']")
+        self.action = self.wait.until(EC.element_to_be_clickable(action),
+                                      "Problems-Export fehlt. Link, Berechtigungen und Sprache prüfen.")
+
+    @keyword("Alle Probleme exportieren und Schweregrade prüfen")
+    def export(self):
+        def completed(_):
+            files = list(Path(self.folder.name).iterdir())
+            if len(files) == 1 and not files[0].name.endswith((".crdownload", ".tmp")):
+                return files[0]
+        self.action.click()
+        path = self.wait.until(completed, "Kein vollständiger Problems-Download erhalten")
+        check_export(path.read_text(encoding="utf-8-sig"))
+
+    @keyword("Magnolia schließen")
+    def close(self):
+        try:
+            if self.driver:
+                self.driver.quit()
+        finally:
+            if self.folder:
+                self.folder.cleanup()
