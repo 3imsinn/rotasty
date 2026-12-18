@@ -64,7 +64,15 @@ def starte_webmate(name=''):
     try:
         driver = webdriver.Remote(command_executor=wm['grid'], options=options)
     except Exception as exc:
-        raise RuntimeError(f'Webmate-Start fehlgeschlagen ({type(exc).__name__}). Zugang, Grid und Profil prüfen.') from None
+        detail = str(exc)
+        for secret in (wm.get('api_key', ''), wm.get('email', '')):
+            if secret:
+                detail = detail.replace(secret, '***')
+        detail = ' '.join(detail.split())[:1000] or 'keine Detailmeldung'
+        raise RuntimeError(
+            f'Webmate-Start fehlgeschlagen ({type(exc).__name__}) für '
+            f"{p['browser']} {p['version']} / {p['plattform']}: {detail}"
+        ) from None
     try:
         lib.register_driver(driver, 'simpletest')
     except Exception:
