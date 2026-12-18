@@ -83,7 +83,7 @@ def _wait(client, run, execution=None, seconds=180):
     raise TimeoutError(f"Lauf {run}: {last}. Webmate läuft möglicherweise weiter.")
 
 
-def _capture(session, url, name):
+def _capture(session, url, name, state_seconds=240, session_end_seconds=120):
     lib = BuiltIn().get_library_instance("SeleniumLibrary")
     before = len(lib.get_browser_ids())
     try:
@@ -98,7 +98,8 @@ def _capture(session, url, name):
             lib.go_to(url)
             lib.wait_until_page_contains("Impressum", "15s")
             lib.location_should_be(url)
-            deadline = time.monotonic() + 60
+            _log(f"{name}: Fordere visuellen Prüfpunkt an (Zeitlimit {state_seconds}s)")
+            deadline = time.monotonic() + state_seconds
             try:
                 state = _read(
                     session.browser_session,
@@ -109,7 +110,8 @@ def _capture(session, url, name):
                 if "timed out" not in str(err).lower() and "timeout" not in str(err).lower():
                     raise
                 raise WebmateTechnicalError(
-                    "Webmate hat den visuellen Prüfpunkt nicht rechtzeitig bestätigt. "
+                    f"Webmate hat den visuellen Prüfpunkt nicht innerhalb von "
+                    f"{state_seconds} Sekunden bestätigt ({type(err).__name__}: {err}). "
                     "Das ist ein technischer Webmate-Fehler, kein visueller Unterschied. "
                     "TestLab prüfen; Rotasty startet keinen zweiten Prüfpunkt."
                 ) from None
@@ -133,19 +135,35 @@ def _capture(session, url, name):
     finally:
         if len(lib.get_browser_ids()) > before:
             lib.close_browser()
-    end = time.monotonic() + 60
+    end = time.monotonic() + session_end_seconds
     while time.monotonic() < end:
         client = session.browser_session
         if _read(client, lambda: client.get_browser_session_info(bid), end).end:
             _log(f"{name}: Webmate bestätigt das Sitzungsende")
             return dict(type="ExpeditionSpec", data=dict(type="OfflineExpeditionSpec", expeditionId=str(bid)))
         time.sleep(1)
-    raise TimeoutError(f"{name}: Sitzung {bid} noch offen. Kein Vergleich gestartet.")
+    raise TimeoutError(
+        f"{name}: Sitzung {bid} nach {session_end_seconds} Sekunden noch offen. "
+        "Kein Vergleich gestartet."
+    )
+
+
+@keyword("Webmate Vergleich")
+def _seconds(settings, key, default):
+    try:
+        value = int(settings.get(key, default))
+    except (TypeError, ValueError):
+        raise ValueError(f"{key} muss eine ganze Sekundenzahl sein") from None
+    if not 1 <= value <= 900:
+        raise ValueError(f"{key} muss zwischen 1 und 900 Sekunden liegen")
+    return value
 
 
 @keyword("Webmate Vergleich")
 def webmate_vergleich(url, reference="", targets="", target_hosts=""):
     wm = verbindung.config()["webmate"]
+    state_seconds = _seconds(wm, "state_timeout", 240)
+    session_end_seconds = _seconds(wm, "session_end_timeout", 120)
     session = _connect(wm)
     existing = BuiltIn().get_variable_value("${WEBMATE_RUN_ID}", "")
     if existing:
@@ -171,7 +189,7 @@ def webmate_vergleich(url, reference="", targets="", target_hosts=""):
     for index, (address, name) in enumerate(plan):
         role = "Referenz" if index == 0 else f"Ziel {index}"
         _log(f"{role}: {address} [{name}]")
-        shots.append(_capture(session, address, name))
+        shots.append(_capture(session, address, name, state_seconds, session_end_seconds))
     args = dict(referenceExpeditionSpec=shots[0],
                 comparisonExpeditionSpecs=dict(type="List[ExpeditionSpec]", data=shots[1:]))
     spec = dict(executionName=title, testTemplateIdOrName=dict(name=wm["template"]),
