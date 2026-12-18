@@ -1,6 +1,7 @@
 *** Settings ***
-Documentation    MAGNOLIA_URL = vollständiger HTTPS-Link zu Definitions > Problems ohne Filter.
-...              MAGNOLIA_USER und MAGNOLIA_PASSWORD als Umgebungsvariablen setzen.
+Documentation    config/zugang.ini [magnolia] mit username, password und optional url.
+...              Alternativ Stufen in config/environments.ini [magnolia] über STUFE, HOST oder [start] host.
+...              MAGNOLIA_URL, MAGNOLIA_USER und MAGNOLIA_PASSWORD haben Vorrang.
 Library          ../../lib/Magnolia.py
 Test Teardown    Magnolia schließen
 

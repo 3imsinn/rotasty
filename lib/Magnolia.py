@@ -1,17 +1,61 @@
 import csv
 import io
 import os
+from configparser import ConfigParser, Error
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 from robot.api import SkipExecution, logger
 from robot.api.deco import keyword, library
+from robot.libraries.BuiltIn import BuiltIn
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
+
+
+CONFIG = Path(__file__).resolve().parents[1] / "config"
+
+
+def _section(root, filename, section):
+    parser = ConfigParser(interpolation=None)
+    try:
+        parser.read(root / filename, encoding="utf-8-sig")
+    except (Error, UnicodeError):
+        raise ValueError(f"Syntax oder Kodierung von {filename} prüfen") from None
+    return dict(parser[section]) if section in parser else {}
+
+
+def _settings(root, stage="", host=""):
+    login = _section(root, "zugang.ini", "magnolia")
+    urls = _section(root, "environments.ini", "magnolia")
+    url = os.getenv("MAGNOLIA_URL", "").strip()
+    if not url and not stage:
+        url = login.get("url") or login.get("magnolia_url", "")
+    if not url and (urls or stage):
+        start = _section(root, "environments.ini", "start")
+        key = (stage or host or start.get("host", "")).strip().lstrip("@").lower()
+        if not key and len(urls) == 1:
+            key = next(iter(urls))
+        url = urls.get(key, "")
+        if not url:
+            raise ValueError("Magnolia-Stufe in environments.ini [magnolia] prüfen oder -v STUFE:abnahme angeben")
+    if not url:
+        if any(login.values()):
+            raise ValueError("In zugang.ini [magnolia] url oder in environments.ini [magnolia] die Teststufe ergänzen")
+        raise SkipExecution("Keine Magnolia-Konfiguration vorhanden")
+    target = urlsplit(url)
+    if target.scheme != "https" or not target.hostname or target.username is not None:
+        raise ValueError("Magnolia benötigt eine HTTPS-Adresse ohne Zugangsdaten")
+    if not target.fragment and target.path.rstrip("/").endswith("/.magnolia/admincentral"):
+        url += "#app:definitions-app:problems"
+    user = os.getenv("MAGNOLIA_USER") or login.get("username") or login.get("user") or login.get("magnolia_user")
+    password = os.getenv("MAGNOLIA_PASSWORD") or login.get("password") or login.get("magnolia_password")
+    if not user or not password:
+        raise ValueError("In config/zugang.ini unter [magnolia] username und password setzen")
+    return url, user, password
 
 
 def check_export(text):
@@ -48,15 +92,10 @@ class Magnolia:
 
     @keyword("Bei Magnolia anmelden")
     def login(self):
-        self.url = os.getenv("MAGNOLIA_URL", "").strip()
-        if not self.url:
-            raise SkipExecution("MAGNOLIA_URL fehlt. Ungefilterten Link zu Definitions > Problems setzen.")
+        robot = BuiltIn()
+        self.url, user, password = _settings(CONFIG, robot.get_variable_value("${STUFE}", ""),
+                                              robot.get_variable_value("${HOST}", ""))
         target = urlsplit(self.url)
-        if target.scheme != "https" or not target.hostname or target.username is not None:
-            raise ValueError("MAGNOLIA_URL muss eine HTTPS-Adresse ohne Zugangsdaten sein")
-        user, password = os.getenv("MAGNOLIA_USER"), os.getenv("MAGNOLIA_PASSWORD")
-        if not user or not password:
-            raise ValueError("MAGNOLIA_USER und MAGNOLIA_PASSWORD setzen")
         self.folder = TemporaryDirectory()
         options = webdriver.ChromeOptions()
         options.add_experimental_option("prefs", {

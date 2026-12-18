@@ -2,3 +2,9 @@
 api_key =
 project_id =
 email =
+
+[magnolia]
+username =
+password =
+# Vollständiger HTTPS-Link zu Definitions > Problems ohne Filter, alternativ Stufen in environments.ini
+url =
