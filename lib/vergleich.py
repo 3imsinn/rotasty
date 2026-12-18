@@ -148,7 +148,6 @@ def _capture(session, url, name, state_seconds=240, session_end_seconds=120):
     )
 
 
-@keyword("Webmate Vergleich")
 def _seconds(settings, key, default):
     try:
         value = int(settings.get(key, default))
