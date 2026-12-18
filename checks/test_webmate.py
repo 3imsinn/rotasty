@@ -22,6 +22,25 @@ from webmate_sdk.exceptions import WebmateApiError
 
 
 class WebmateTests(unittest.TestCase):
+    def test_state_capture_honors_extended_read_timeout(self):
+        transport = Mock()
+        transport._timeout = (1, 2)
+        client = Mock()
+        client._client = transport
+        observed = []
+
+        with patch("vergleich.time.monotonic", return_value=100):
+            result = vergleich._read(
+                client,
+                lambda: observed.append(transport._timeout) or "ok",
+                deadline=340,
+                read_limit=240,
+            )
+
+        self.assertEqual(result, "ok")
+        self.assertEqual(observed, [(5, 235)])
+        self.assertEqual(transport._timeout, (1, 2))
+
     @patch("vergleich.time.sleep")
     def test_404_stops_without_restart(self, sleep):
         client = Mock()
