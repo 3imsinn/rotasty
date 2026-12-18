@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from robot.api import SkipExecution, logger
 from robot.api.deco import keyword, library
 from robot.libraries.BuiltIn import BuiltIn
-from selenium import webdriver
+from selenium.common.exceptions import WebDriverException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as EC
@@ -88,7 +88,7 @@ def check_export(text):
 @library(scope="TEST")
 class Magnolia:
     driver = None
-    folder = None
+    library = None
 
     @keyword("Bei Magnolia anmelden")
     def login(self):
@@ -96,13 +96,15 @@ class Magnolia:
         self.url, user, password = _settings(CONFIG, robot.get_variable_value("${STUFE}", ""),
                                               robot.get_variable_value("${HOST}", ""))
         target = urlsplit(self.url)
-        self.folder = TemporaryDirectory()
-        options = webdriver.ChromeOptions()
-        options.add_experimental_option("prefs", {
-            "download.default_directory": str(Path(self.folder.name).resolve()),
-            "download.prompt_for_download": False,
-        })
-        self.driver = webdriver.Chrome(options=options)
+        self.library = robot.get_library_instance("SeleniumLibrary")
+        connection = robot.get_library_instance("verbindung")
+        before = len(self.library.get_browser_ids())
+        try:
+            connection.start_session(robot.get_variable_value("${PROFIL}", ""),
+                                     downloads=True, auto_screenshots=False)
+        finally:
+            if len(self.library.get_browser_ids()) > before:
+                self.driver = self.library.driver
         self.wait = WebDriverWait(self.driver, 30)
         self.driver.get(self.url)
         username = self.wait.until(EC.visibility_of_element_located((By.NAME, "mgnlUserId")),
@@ -111,7 +113,10 @@ class Magnolia:
         if urlsplit(self.driver.current_url)[:2] != target[:2]:
             raise ValueError("Login auf fremdem Host abgebrochen")
         username.send_keys(user)
-        field.send_keys(password, Keys.ENTER)
+        try:
+            field.send_keys(password, Keys.ENTER)
+        except WebDriverException:
+            raise RuntimeError("Passworteingabe in Webmate fehlgeschlagen") from None
         self.wait.until(EC.invisibility_of_element_located((By.NAME, "mgnlUserPSWD")),
                         "Magnolia-Anmeldung nicht bestätigt")
 
@@ -125,19 +130,27 @@ class Magnolia:
 
     @keyword("Alle Probleme exportieren und Schweregrade prüfen")
     def export(self):
-        def completed(_):
-            files = list(Path(self.folder.name).iterdir())
-            if len(files) == 1 and not files[0].name.endswith((".crdownload", ".tmp")):
-                return files[0]
+        if not self.driver.capabilities.get("se:downloadsEnabled"):
+            raise RuntimeError("Webmate bestätigt se:downloadsEnabled nicht. Problems-Export ungeprüft.")
+        initial = set(self.driver.get_downloadable_files())
+
+        def completed(driver):
+            names = set(driver.get_downloadable_files()) - initial
+            if len(names) == 1:
+                name = names.pop()
+                if not name.endswith((".crdownload", ".tmp", ".part")):
+                    if Path(name).name != name or name in ("", ".", "..") or "\\" in name:
+                        raise ValueError("Ungültiger Downloadname")
+                    return name
+
         self.action.click()
-        path = self.wait.until(completed, "Kein vollständiger Problems-Download erhalten")
-        check_export(path.read_text(encoding="utf-8-sig"))
+        name = self.wait.until(completed, "Kein vollständiger Problems-Download in Webmate erhalten")
+        with TemporaryDirectory() as folder:
+            self.driver.download_file(name, folder)
+            check_export((Path(folder) / name).read_text(encoding="utf-8-sig"))
 
     @keyword("Magnolia schließen")
     def close(self):
-        try:
-            if self.driver:
-                self.driver.quit()
-        finally:
-            if self.folder:
-                self.folder.cleanup()
+        if self.driver is not None:
+            self.library.close_browser()
+            self.driver = None

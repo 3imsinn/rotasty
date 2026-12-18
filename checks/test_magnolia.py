@@ -1,12 +1,49 @@
 import sys
 import os
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from uuid import uuid4
+
+import robot
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from Magnolia import check_export, _settings
+from Magnolia import Magnolia, check_export, _settings
+
+
+class RemoteTests(unittest.TestCase):
+    def test_robot_webmate_login_and_export(self):
+        url = "https://author.example.org/.magnolia/admincentral#app:definitions-app:problems"
+        env = dict(MAGNOLIA_URL=url, MAGNOLIA_USER="tester", MAGNOLIA_PASSWORD="dummy-secret",
+                   WEBMATE_API_KEY="dummy", WEBMATE_PROJECT_ID=str(uuid4()))
+        driver = Mock(current_url=url, capabilities={"se:downloadsEnabled": True})
+        user, password, action = Mock(), Mock(), Mock()
+        user.is_displayed.return_value = action.is_displayed.return_value = True
+        driver.find_element.side_effect = [user, password, password, action]
+        password.is_displayed.return_value = False
+        driver.get_downloadable_files.side_effect = [[], ["problems.csv"]]
+        driver.download_file.side_effect = lambda name, folder: (Path(folder) / name).write_text("Severity\nMINOR\n")
+        suite = Path(__file__).resolve().parents[1] / "tests/magnolia/definitions.robot"
+        with patch.dict(os.environ, env), TemporaryDirectory() as output, \
+                patch("selenium.webdriver.Remote", return_value=driver) as remote, \
+                patch("selenium.webdriver.Chrome") as local:
+            rc = robot.run(str(suite), variable=["PROFIL:firefox"], outputdir=output)
+            self.assertEqual(rc, 0)
+            self.assertNotIn("dummy-secret", (Path(output) / "output.xml").read_text())
+        local.assert_not_called()
+        caps = remote.call_args.kwargs["options"].to_capabilities()
+        self.assertEqual(caps["browserName"], "firefox")
+        self.assertTrue(caps["se:downloadsEnabled"])
+        self.assertFalse(caps["wm:autoScreenshots"])
+        password.send_keys.assert_called_once()
+        driver.quit.assert_called_once()
+
+    def test_missing_download_support(self):
+        app = Magnolia()
+        app.driver = Mock(capabilities={})
+        with self.assertRaisesRegex(RuntimeError, "se:downloadsEnabled"):
+            app.export()
 
 
 @patch.dict(os.environ, {}, clear=True)

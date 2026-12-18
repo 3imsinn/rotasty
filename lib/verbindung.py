@@ -49,6 +49,10 @@ def profil(cfg, name):
 
 @keyword('Starte Webmate')
 def starte_webmate(name=''):
+    start_session(name)
+
+
+def start_session(name, *, downloads=False, auto_screenshots=None):
     cfg = config()
     wm, p = cfg['webmate'], profil(cfg, name)
     options = {'CHROME': webdriver.ChromeOptions, 'FIREFOX': webdriver.FirefoxOptions,
@@ -56,7 +60,11 @@ def starte_webmate(name=''):
     options.set_capability('browserVersion', p['version'])
     options.set_capability('platformName', p['plattform'])
     options.set_capability('wm:project', wm['project_id'])
-    options.set_capability('wm:autoScreenshots', wm.getboolean('auto_screenshots', fallback=True))
+    if auto_screenshots is None:
+        auto_screenshots = wm.getboolean('auto_screenshots', fallback=True)
+    options.set_capability('wm:autoScreenshots', auto_screenshots)
+    if downloads:
+        options.enable_downloads = True
     options.set_capability('wm:apikey', wm['api_key'])
     if wm['email']:
         options.set_capability('wm:email', wm['email'])
