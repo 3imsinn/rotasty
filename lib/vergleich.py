@@ -31,15 +31,17 @@ def _connect(wm):
     return session
 
 
-def _read(session, call, deadline):
+def _read(session, call, deadline, read_limit=20):
     # SDK 0.1.3 exposes the HTTP timeout only on its transport.
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise TimeoutError("Zeitlimit für Statusabfrage erreicht")
+    connect_timeout = min(5, max(0.1, remaining / 3))
+    read_timeout = min(read_limit, max(0.1, remaining - connect_timeout))
     http = session._client
     previous = http._timeout
     try:
-        http._timeout = (min(5, remaining / 3), min(20, remaining * 2 / 3))
+        http._timeout = (connect_timeout, read_timeout)
         return call()
     finally:
         http._timeout = previous
@@ -105,6 +107,7 @@ def _capture(session, url, name, state_seconds=240, session_end_seconds=120):
                     session.browser_session,
                     lambda: session.browser_session.create_state(bid, "impressum"),
                     deadline,
+                    read_limit=state_seconds,
                 )
             except (TimeoutError, WebmateApiError) as err:
                 if "timed out" not in str(err).lower() and "timeout" not in str(err).lower():
